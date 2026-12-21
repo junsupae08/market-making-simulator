@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+@theme {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-bg: #0d0e10;
+  --color-panel: #131518;
+  --color-panel-2: #1a1d21;
+  --color-line: #23262b;
+  --color-line-2: #30343a;
+  --color-ink: #e4e4e1;
+  --color-ink-2: #a9aaa6;
+  --color-mute: #707276;
+  --color-up: #4fae7d;
+  --color-down: #d9605a;
+  --color-accent: #d6a656;
+  --color-gold: #d6a656;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  width: 100%;
+  height: 16px;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--color-line-2);
+}
+input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: var(--color-line-2);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border-radius: 1px;
+  background: var(--color-ink);
+  cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--color-ink);
+}
+input[type="date"],
+select {
+  color-scheme: dark;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a2d32;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.recharts-default-tooltip .recharts-tooltip-item {
+  color: var(--color-ink) !important;
+}
