@@ -131,15 +131,13 @@ export default function PriceChart({
       pane++;
     }
     if (ov.macd) {
-      chart
-        .addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, pane)
-        .setData(
-          d.indicators.macd_hist.map(([t, v]) => ({
-            time: t as Time,
-            value: v,
-            color: v >= 0 ? "rgba(79,174,125,.6)" : "rgba(217,96,90,.6)",
-          })),
-        );
+      chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, pane).setData(
+        d.indicators.macd_hist.map(([t, v]) => ({
+          time: t as Time,
+          value: v,
+          color: v >= 0 ? "rgba(79,174,125,.6)" : "rgba(217,96,90,.6)",
+        })),
+      );
       chart
         .addSeries(
           LineSeries,
