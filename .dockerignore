@@ -1,0 +1,7 @@
+.venv
+frontend/node_modules
+frontend/dist
+data/*.parquet
+data/*.json
+data/*.csv
+.git
