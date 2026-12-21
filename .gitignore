@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/*.parquet
+data/*.json
+data/*.csv
+!data/.gitkeep
+node_modules/
+frontend/dist/
+.DS_Store
