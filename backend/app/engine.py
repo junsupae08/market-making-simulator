@@ -30,7 +30,7 @@ from .factors import (
     sector_neutralize,
 )
 from .fundamentals import Fundamentals
-from .ledger import Ledger, performance, session_close, shuffle_within
+from .ledger import Ledger, performance, recordable, shuffle_within
 from .market import market_status
 from .research import FIRST_SIGNAL, RESEARCH, StudyParams
 from .universe import load_universe
@@ -790,7 +790,7 @@ class Engine:
             sessions = self.close.index
             betas = -self.raw["low_beta"].iloc[-1]
         day = sessions[-1]
-        if datetime.now(UTC) < session_close(day) + pd.Timedelta(minutes=20):
+        if not recordable(day, datetime.now(UTC)):
             return 0
         n = 0
         for sid, spec in self.ledger.strategies().items():

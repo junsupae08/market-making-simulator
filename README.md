@@ -59,7 +59,9 @@ The first start downloads prices back to 2009 and takes a few minutes. The first
 
 There is also a `Dockerfile` and `render.yaml`. Hosted copies are read-only, so visitors can't add to the forward test.
 
-**Keeping the forward test going.** Books are recorded only while the app is running after a market close. The hash chain shows that records weren't edited one by one, but whoever holds the file could rebuild the whole chain. Committing and pushing `ledger/ledger.jsonl` regularly gives outside evidence of when each record existed.
+**Keeping the forward test going.** Books are recorded only while the app is running after a market close. The hash chain shows that records weren't edited one by one, but whoever holds the file could rebuild the whole chain. Pushing `ledger/ledger.jsonl` to GitHub regularly gives outside evidence of when each record existed.
+
+On a Mac, `make autostart` keeps the app running in the background, restarts it at login, and commits and pushes the ledger hourly when it has changed. `make autostart-off` undoes it.
 
 ## Limitations
 

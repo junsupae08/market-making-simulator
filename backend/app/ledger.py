@@ -47,6 +47,12 @@ def next_session(day) -> pd.Timestamp:
     return pd.Timestamp(d)
 
 
+def recordable(day, now: datetime) -> bool:
+    """Books for `day` may be written once its close is final and before the next
+    close, when they fill. A computer that wakes up with old prices is too late."""
+    return session_close(day) + timedelta(minutes=20) <= now < session_close(next_session(day))
+
+
 class Ledger:
     def __init__(self, path: Path = LEDGER_PATH):
         self.path = Path(path)

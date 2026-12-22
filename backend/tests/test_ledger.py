@@ -5,7 +5,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.ledger import Ledger, next_session, performance, session_close, shuffle_within
+from app.ledger import (
+    Ledger,
+    next_session,
+    performance,
+    recordable,
+    session_close,
+    shuffle_within,
+)
 
 SPEC = {"id": "a", "name": "A", "weights": {"mom_12_1": 1.0}, "rebalance_days": 2}
 FRIDAY_NIGHT = datetime(2026, 12, 19, 2, 0, tzinfo=UTC)
@@ -51,6 +58,16 @@ def test_a_backdated_book_is_rejected(ledger):
     ledger.append("book", book("2026-12-01", X=1.0), datetime(2026, 12, 21, tzinfo=UTC))
     v = ledger.verify()
     assert not v["ok"] and v["why"] == "late book"
+
+
+def test_books_are_only_written_between_the_close_and_the_fill():
+    def at(day, hour):
+        return datetime(2026, 12, day, hour, tzinfo=UTC)  # the close is 21:00 UTC
+
+    assert not recordable("2026-12-21", at(21, 21))
+    assert recordable("2026-12-21", at(21, 22))
+    assert recordable("2026-12-21", at(22, 20))
+    assert not recordable("2026-12-21", at(22, 21))
 
 
 def test_sessions_skip_weekends_and_holidays():

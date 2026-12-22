@@ -1,4 +1,4 @@
-.PHONY: setup dev api web build serve native test
+.PHONY: setup dev api web build serve native test autostart autostart-off
 
 setup:            ## install backend + frontend dependencies
 	python3 -m venv .venv
@@ -25,3 +25,9 @@ native:           ## rebuild the C++ kernel after editing backend/native/src
 
 test:
 	cd backend && ../.venv/bin/python -m pytest -q
+
+autostart: build  ## macOS: keep the app running and push the ledger hourly
+	./scripts/autostart.sh on
+
+autostart-off:    ## macOS: undo autostart
+	./scripts/autostart.sh off
