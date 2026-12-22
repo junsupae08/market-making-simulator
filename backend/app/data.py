@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -54,6 +54,38 @@ def _download(tickers: list[str], **kwargs) -> dict[str, pd.DataFrame]:
     return frames
 
 
+def splice(old: dict[str, pd.DataFrame], new: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Append freshly downloaded bars to cached ones without creating fake returns.
+
+    Adjusted prices are restated backwards at every split and dividend, so new
+    bars can be on a different scale from the cache. Where the two overlap, the
+    ratio on the first shared day is the restatement, and the cached history is
+    multiplied by it before merging.
+    """
+    a, b = old["Close"], new["Close"]
+    cols = a.columns.intersection(b.columns)
+    days = a.index.intersection(b.index)
+    out = dict(old)
+    if len(days) and len(cols):
+        both = a.loc[days, cols].notna() & b.loc[days, cols].notna()
+        first = both.idxmax().where(both.any())
+        ratio = pd.Series(1.0, index=a.columns)
+        for t, d in first.dropna().items():
+            ratio[t] = b.at[d, t] / a.at[d, t]
+        ratio = ratio.where((ratio - 1).abs() > 1e-6, 1.0)
+        for f in ("Open", "High", "Low", "Close"):
+            if f in out:
+                out[f] = out[f].mul(ratio.reindex(out[f].columns).fillna(1.0), axis=1)
+        if "Volume" in out:  # share counts move the other way, but only for splits
+            split = ratio.where((ratio - 1).abs() > 0.15, 1.0)
+            out["Volume"] = out["Volume"].div(
+                split.reindex(out["Volume"].columns).fillna(1.0), axis=1
+            )
+    for f, df in new.items():
+        out[f] = df.combine_first(out[f]).sort_index() if f in out else df
+    return out
+
+
 class PriceStore:
     def __init__(self, tickers: list[str]):
         self.tickers = sorted(set(tickers) | {BENCHMARK})
@@ -77,14 +109,9 @@ class PriceStore:
 
     def _merge(self, new: dict[str, pd.DataFrame]) -> None:
         with self.lock:
-            for f, df in new.items():
-                old = self.panels.get(f)
-                if old is None or old.empty:
-                    self.panels[f] = df
-                    continue
-                # New values take precedence (today's bar changes intraday).
-                merged = df.combine_first(old)
-                self.panels[f] = merged.sort_index()
+            if not new:
+                return
+            self.panels = splice(self.panels, new) if self.panels else dict(new)
 
     def initialize(self) -> None:
         """Load cache, top it up, and backfill tickers missing from the cache."""
@@ -115,7 +142,7 @@ class PriceStore:
         new = _download(self.tickers, period="5d", interval="1d")
         if new:
             self._merge(new)
-            self.last_live_update = datetime.utcnow()
+            self.last_live_update = datetime.now(UTC)
 
     def persist(self) -> None:
         self._save_cache()

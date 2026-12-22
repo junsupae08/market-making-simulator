@@ -6,3 +6,5 @@ yfinance>=0.2.50
 pyarrow>=16
 lxml>=5
 requests>=2.32
+scipy>=1.13
+./native

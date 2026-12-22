@@ -9,3 +9,6 @@ data/*.csv
 node_modules/
 frontend/dist/
 .DS_Store
+backend/native/build/
+*.egg-info/
+*.so

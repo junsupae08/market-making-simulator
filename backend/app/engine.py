@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import numpy as np
 import pandas as pd
 
 from . import backtest as bt
+from . import inference as inf
 from .config import BENCHMARK, IDLE_REFRESH_SECONDS, LIVE_REFRESH_SECONDS
 from .data import PriceStore, intraday
 from .factors import (
@@ -25,7 +28,9 @@ from .factors import (
     sector_neutralize,
 )
 from .fundamentals import Fundamentals
+from .ledger import Ledger, performance, session_close, shuffle_within
 from .market import market_status
+from .research import FIRST_SIGNAL, RESEARCH, StudyParams
 from .universe import load_universe
 
 log = logging.getLogger(__name__)
@@ -44,6 +49,8 @@ def _clean(x):
         return int(x)
     if isinstance(x, (np.bool_,)):
         return bool(x)
+    if isinstance(x, np.ndarray):
+        return _clean(x.tolist())
     if isinstance(x, pd.Timestamp):
         return x.strftime("%Y-%m-%d")
     return x
@@ -77,6 +84,9 @@ class Engine:
         self.overview: dict = {}
         self.score_pct: pd.DataFrame | None = None
         self._factor_ic_cache: dict = {}
+        self._bias: tuple | None = None
+        self._study_lock = threading.Lock()
+        self.ledger = Ledger()
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="engine", daemon=True).start()
@@ -102,9 +112,12 @@ class Engine:
             self.recompute()
             self.status = "ready"
             self.message = "Live"
-            threading.Thread(
-                target=self._fundamentals_loop, name="fundamentals", daemon=True
-            ).start()
+            self.record_books()
+            for name, target in (
+                ("fundamentals", self._fundamentals_loop),
+                ("research", self._research_loop),
+            ):
+                threading.Thread(target=target, name=name, daemon=True).start()
         except Exception as exc:  # pragma: no cover
             log.exception("Startup failed")
             self.status = "error"
@@ -127,6 +140,7 @@ class Engine:
             try:
                 self.store.refresh_live()
                 self.recompute()
+                self.record_books()
                 if time.time() - last_persist > 600:
                     self.store.persist()
                     last_persist = time.time()
@@ -147,6 +161,17 @@ class Engine:
                 except Exception:
                     log.exception("Fundamentals refresh failed")
             if self._stop.wait(3600):
+                return
+
+    def _research_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                RESEARCH.initialize(self.universe)
+                self._factor_ic_cache = {}
+                self.study(StudyParams())  # warm the page people open first
+            except Exception:
+                log.exception("Research panel failed")
+            if self._stop.wait(12 * 3600):
                 return
 
     @property
@@ -183,7 +208,6 @@ class Engine:
             self.fund_raw = fund_raw
             self.fund_z = {False: fz_raw, True: fz_neu}
             self.score_pct = score_pct
-            self._factor_ic_cache = {}
             self._build_snapshot(snap, tickers)
             self.version += 1
             self.updated_at = datetime.now(UTC).isoformat(timespec="seconds")
@@ -354,6 +378,7 @@ class Engine:
                 else None,
                 "universe_size": len(self.close.columns) if self.close is not None else None,
                 "fundamentals_coverage": len(self.fund.data),
+                "research_ready": RESEARCH.ready,
                 "history_start": self.close.index[0].strftime("%Y-%m-%d")
                 if self.close is not None
                 else None,
@@ -506,20 +531,21 @@ class Engine:
                 "Give at least one price-based factor a non-zero weight "
                 "(value and quality can't be backtested)."
             )
-        with self.lock:
-            zs = self.z[p.sector_neutral]
-            close = self.close
-            bench = self.bench
-        return w, zs, close, bench
+        if not RESEARCH.ready:
+            raise ValueError("The research panel is still loading; try again in a minute.")
+        zs, ok, kernel = RESEARCH.panel(p.universe, p.sector_neutral)
+        return w, zs, ok, kernel
 
     def run_backtest(self, p: bt.BacktestParams) -> dict:
-        w, zs, close, bench = self._bt_inputs(p)
-        score = composite(zs, w)
-        betas = -self.raw["low_beta"]  # trailing 1y beta known at each date
-        res = bt.run_portfolio(score, close, p, betas=betas)
+        w, zs, ok, kernel = self._bt_inputs(p)
+        close, bench = RESEARCH.close, RESEARCH.bench
+        p = replace(p, weights=w, start=max(p.start or FIRST_SIGNAL, FIRST_SIGNAL))
+        score = composite(zs, w).where(ok)
+        res = bt.run_native(kernel, score.notna(), PRICE_FACTORS, p)
         r = res["returns"]
         spy_r = bench.pct_change(fill_method=None).reindex(r.index).fillna(0)
-        ew_r = close.pct_change(fill_method=None).mean(axis=1).reindex(r.index).fillna(0)
+        ew_r = close.pct_change(fill_method=None).where(ok.shift(1, fill_value=False))
+        ew_r = ew_r.mean(axis=1).reindex(r.index).fillna(0)
         ppy = 252 / p.rebalance_days
         fwd = bt.forward_returns(close, p.rebalance_days, p.lag)
         rd = [d for d in res["rebalance_dates"] if d in fwd.index]
@@ -533,6 +559,10 @@ class Engine:
             float(turnover["turnover"].mean() * ppy) if len(turnover) else None
         )
         stats["cost_drag"] = float((res["gross_returns"] - r).sum() / max(len(r) / 252, 1e-9))
+        x = r.to_numpy()
+        stats["sharpe_se"] = inf.sharpe_se(x) * inf.ANN
+        stats["t_stat"] = inf.newey_west_t(x)
+        stats["years"] = len(r) / 252
         stats["rebalances"] = len(res["rebalance_dates"])
         last_h = res["holdings"][-1] if res["holdings"] else {"long": [], "short": [], "date": None}
         out = {
@@ -569,13 +599,11 @@ class Engine:
         return _clean(out)
 
     def factor_ic_table(self, p: bt.BacktestParams) -> list[dict]:
-        key = (p.sector_neutral, p.rebalance_days, p.lag, p.start, p.end)
+        key = (p.universe, p.sector_neutral, p.rebalance_days, p.lag, p.start, p.end)
         if key in self._factor_ic_cache:
             return self._factor_ic_cache[key]
-        with self.lock:
-            zs = self.z[p.sector_neutral]
-            close = self.close
-        fwd = bt.forward_returns(close, p.rebalance_days, p.lag)
+        zs, _, _ = RESEARCH.panel(p.universe, p.sector_neutral)
+        fwd = bt.forward_returns(RESEARCH.close, p.rebalance_days, p.lag)
         valid = fwd.notna().sum(axis=1) >= 20
         if p.start:
             valid &= fwd.index >= pd.Timestamp(p.start)
@@ -595,9 +623,9 @@ class Engine:
         """Fit factor weights by in-sample IC information ratio, test out of sample."""
         # Embargo: the last training signal's forward-return window must end
         # before the test period starts, or the fit sees test-period returns.
-        idx = self.close.index
+        idx = RESEARCH.close.index
         pos = int(idx.searchsorted(pd.Timestamp(split))) - (p.rebalance_days + p.lag)
-        if pos < 260:
+        if pos < 500:
             raise ValueError("split date leaves too little training history")
         train_end = idx[pos].strftime("%Y-%m-%d")
         train = bt.BacktestParams(**{**p.__dict__, "start": p.start, "end": train_end})
@@ -626,6 +654,186 @@ class Engine:
                 "out_of_sample": oos,
             }
         )
+
+    # --- research -------------------------------------------------------------
+
+    def study(self, p: StudyParams) -> dict:
+        if not RESEARCH.ready:
+            raise ValueError("The research panel is still loading; try again in a minute.")
+        with self._study_lock:  # one at a time: a study already uses every core
+            return _clean(RESEARCH.study(p))
+
+    def survivorship(self) -> dict:
+        """The same strategies on the real index and on today's list applied to the past."""
+        if not RESEARCH.ready:
+            raise ValueError("The research panel is still loading; try again in a minute.")
+        if self._bias and self._bias[0] is RESEARCH.close:
+            return self._bias[1]
+        books = [
+            ("Equal weight, all members", None),
+            ("Momentum 12-1", {"mom_12_1": 1.0}),
+            ("52-week high", {"high_52w": 1.0}),
+            ("1-month reversal", {"reversal_1m": 1.0}),
+            ("Low volatility", {"low_vol": 1.0}),
+        ]
+        rows, curves = [], {}
+        rets = RESEARCH.close.pct_change(fill_method=None)
+        for name, w in books:
+            row = {"name": name}
+            for u in ("pit", "today"):
+                zs, ok, kernel = RESEARCH.panel(u, False)
+                if w is None:
+                    r = rets.where(ok.shift(1, fill_value=False)).mean(axis=1)[FIRST_SIGNAL:]
+                    curves[u] = (1 + r).cumprod()
+                else:
+                    p = bt.BacktestParams(
+                        weights=w, mode="long_only", sector_neutral=False, start=FIRST_SIGNAL
+                    )
+                    can_score = composite(zs, w).where(ok).notna()
+                    r = bt.run_native(kernel, can_score, PRICE_FACTORS, p)["returns"]
+                st = bt.perf_stats(r)
+                row[u] = {"cagr": st["cagr"], "sharpe": st["sharpe"]}
+            rows.append(row)
+        spy = (1 + RESEARCH.bench.pct_change(fill_method=None)[FIRST_SIGNAL:]).cumprod()
+        weekly = curves["pit"].index[::5]
+        out = _clean(
+            {
+                "rows": rows,
+                "curve": [[d, curves["pit"][d], curves["today"][d], spy[d]] for d in weekly],
+            }
+        )
+        self._bias = (RESEARCH.close, out)
+        return out
+
+    def data_quality(self) -> dict:
+        """What the point-in-time panel covers and, more usefully, what it doesn't."""
+        if not RESEARCH.ready:
+            raise ValueError("The research panel is still loading; try again in a minute.")
+        m, ok = RESEARCH.members, RESEARCH.eligible("pit")
+        iv = m.intervals
+        years = []
+        for y, days in ok.groupby(ok.index.year):
+            if y < 2010:
+                continue
+            members = np.mean([len(m.on(d)) for d in days.index[::21]])
+            start, end = pd.Timestamp(y, 1, 1), pd.Timestamp(y + 1, 1, 1)
+            years.append(
+                {
+                    "year": y,
+                    "members": members,
+                    "covered": days.sum(axis=1).mean(),
+                    "joined": int(((iv["start"] >= start) & (iv["start"] < end)).sum()),
+                    "left": int(((iv["end"] >= start) & (iv["end"] < end)).sum()),
+                }
+            )
+        ever = iv[iv["end"] > pd.Timestamp(FIRST_SIGNAL)]["ticker"].unique()
+        now = set(self.universe["ticker"])
+        return _clean(
+            {
+                "years": years,
+                "ever_members": len(ever),
+                "still_members": len([t for t in ever if t in now]),
+                "events_ok": m.reconciled,
+                "events_bad": len(m.unreconciled),
+                "unreconciled": m.unreconciled,
+                "recycled": RESEARCH.quarantined,
+                "missing": [t for t in RESEARCH.missing if t in set(ever)],
+                "days": len(ok),
+                "stocks": ok.shape[1],
+                "price_points": int(RESEARCH.close.notna().sum().sum()),
+            }
+        )
+
+    # --- forward test ---------------------------------------------------------
+
+    def live_score(self, spec: dict) -> pd.Series:
+        """Scores for today, using every factor: value and quality have no history to
+        backtest on, which makes a forward test the only fair way to judge them."""
+        with self.lock:
+            zs = {k: v.iloc[[-1]] for k, v in self.z[spec["sector_neutral"]].items()}
+            day = self.close.index[-1]
+            for k, v in self.fund_z[spec["sector_neutral"]].items():
+                zs[k] = v.to_frame(day).T.reindex(columns=self.close.columns)
+        score = composite(zs, spec["weights"]).iloc[0]
+        if spec.get("shuffle_seed") is not None:
+            score = shuffle_within(score, self.sectors, spec["shuffle_seed"])
+        return score
+
+    def register(self, spec: dict) -> dict:
+        weights = {k: float(v) for k, v in spec["weights"].items() if v and k in FACTOR_KEYS}
+        if not weights:
+            raise ValueError("Give at least one factor a non-zero weight.")
+        sid = re.sub(r"[^a-z0-9]+", "-", spec["name"].lower()).strip("-")
+        if not sid:
+            raise ValueError("The name needs at least one letter or digit.")
+        self.ledger.register({**spec, "id": sid, "weights": weights})
+        self.record_books()
+        return self.forward()
+
+    def record_books(self) -> int:
+        """Write any book that is due, but only from a finished session."""
+        with self.lock:
+            sessions = self.close.index
+            betas = -self.raw["low_beta"].iloc[-1]
+        day = sessions[-1]
+        if datetime.now(UTC) < session_close(day) + pd.Timedelta(minutes=20):
+            return 0
+        n = 0
+        for sid, spec in self.ledger.strategies().items():
+            needs_fundamentals = any(spec["weights"].get(k) for k in ("value", "quality"))
+            if needs_fundamentals and len(self.fund.data) < 0.9 * len(self.universe):
+                continue
+            if not self.ledger.due(sid, spec, sessions):
+                continue
+            w = bt.target_weights(
+                self.live_score(spec),
+                spec["quantile"],
+                "long_short",
+                betas if spec["beta_neutral"] else None,
+            )
+            self.ledger.append(
+                "book",
+                {
+                    "id": sid,
+                    "signal_date": day.strftime("%Y-%m-%d"),
+                    "weights": {t: round(float(v), 6) for t, v in w.sort_index().items()},
+                },
+            )
+            n += 1
+        return n
+
+    def forward(self) -> dict:
+        with self.lock:
+            close, bench = self.close, self.bench
+        rows = []
+        for sid, spec in self.ledger.strategies().items():
+            books = self.ledger.books(sid)
+            r = performance(books, close, spec["cost_bps"])
+            eq = (1 + r).cumprod()
+            last = books[-1] if books else None
+            enough = len(r) >= 20
+            rows.append(
+                {
+                    **spec,
+                    "books": [
+                        {k: b[k] for k in ("signal_date", "time", "seq", "hash")} for b in books
+                    ],
+                    "days": max(len(r) - 1, 0),
+                    "total_return": eq.iloc[-1] - 1 if len(r) else None,
+                    "sharpe": bt.perf_stats(r)["sharpe"] if enough else None,
+                    "sharpe_se": inf.sharpe_se(r.to_numpy()) * inf.ANN if enough else None,
+                    "equity": _series_points(eq, 5),
+                    "long": _top(last, 1),
+                    "short": _top(last, -1),
+                }
+            )
+        return _clean({"strategies": rows, "chain": self.ledger.verify(), "as_of": bench.index[-1]})
+
+
+def _top(book: dict | None, side: int) -> list[str]:
+    if not book:
+        return []
+    return [t for t, w in book["weights"].items() if w * side > 0]
 
 
 def _f(x):

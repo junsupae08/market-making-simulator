@@ -1,0 +1,10 @@
+[build-system]
+requires = ["setuptools>=70", "pybind11>=2.13"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factorlab-native"
+version = "1.0.0"
+description = "C++20 backtest kernel for factorlab"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]

@@ -19,6 +19,7 @@ from . import backtest as bt
 from .config import FRONTEND_DIST
 from .engine import ENGINE
 from .factors import DEFAULT_WEIGHTS, factor_meta
+from .research import StudyParams
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -51,6 +52,7 @@ class BacktestRequest(BaseModel):
     beta_neutral: bool = False
     start: str | None = None
     end: str | None = None
+    universe: str = Field("pit", pattern="^(pit|today)$")
 
     def params(self) -> bt.BacktestParams:
         return bt.BacktestParams(**self.model_dump())
@@ -116,6 +118,61 @@ async def walk_forward(req: WalkForwardRequest):
     split = data.pop("split")
     try:
         return await run_in_threadpool(ENGINE.walk_forward, bt.BacktestParams(**data), split)
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+
+class StudyRequest(BaseModel):
+    max_factors: int = Field(8, ge=1, le=8)
+    sector_neutral: bool = True
+    beta_neutral: bool = True
+    cost_bps: float = Field(5.0, ge=0, le=100)
+    placebos: int = Field(200, ge=50, le=500)
+    start: str | None = None
+    end: str | None = None
+
+
+@app.post("/api/study")
+async def study(req: StudyRequest):
+    _require_ready()
+    try:
+        return await run_in_threadpool(ENGINE.study, StudyParams(**req.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+
+@app.get("/api/data")
+async def data_quality():
+    _require_ready()
+    try:
+        quality = await run_in_threadpool(ENGINE.data_quality)
+        return quality | {"bias": await run_in_threadpool(ENGINE.survivorship)}
+    except ValueError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+
+
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=3, max_length=60)
+    hypothesis: str = Field(min_length=10, max_length=400)
+    weights: dict[str, float]
+    rebalance_days: int = Field(21, ge=1, le=126)
+    quantile: float = Field(0.1, gt=0, le=0.5)
+    cost_bps: float = Field(5.0, ge=0, le=200)
+    sector_neutral: bool = True
+    beta_neutral: bool = True
+
+
+@app.get("/api/forward")
+async def forward():
+    _require_ready()
+    return await run_in_threadpool(ENGINE.forward)
+
+
+@app.post("/api/forward")
+async def register(req: RegisterRequest):
+    _require_ready()
+    try:
+        return await run_in_threadpool(ENGINE.register, req.model_dump())
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
 

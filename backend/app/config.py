@@ -11,6 +11,9 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
+# Tracked in git on purpose: committing it timestamps the forward-test records.
+LEDGER_PATH = Path(os.environ.get("FACTORLAB_LEDGER", ROOT / "ledger" / "ledger.jsonl"))
+
 # Years of daily history to keep. 1 year is warm-up for 12-month factors,
 # the rest is usable backtest history.
 HISTORY_YEARS = int(os.environ.get("FACTORLAB_HISTORY_YEARS", "7"))

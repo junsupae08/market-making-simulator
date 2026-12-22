@@ -1,4 +1,8 @@
-"""Vectorized cross-sectional factor backtester.
+"""Cross-sectional factor backtester: the reference implementation and its analytics.
+
+``run_portfolio`` is written to be read. The web app and the overfitting study use the
+C++ kernel in backend/native, through ``run_native``, because this version takes several
+seconds on a long weekly backtest. Tests hold the two to the same answer.
 
 Timeline at each rebalance date t:
   * the composite score uses closes up to and including t;
@@ -15,12 +19,13 @@ each leg, 100% long and 100% short gross. Long-only mode: top quantile only,
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 TRADING_DAYS = 252
+MIN_NAMES = 20
 
 
 @dataclass
@@ -35,7 +40,7 @@ class BacktestParams:
     beta_neutral: bool = False
     start: str | None = None
     end: str | None = None
-    extra: dict = field(default_factory=dict)
+    universe: str = "pit"  # point-in-time members, or "today" for the biased shortcut
 
 
 def rebalance_dates(index: pd.DatetimeIndex, first_valid: pd.Timestamp, every: int) -> list:
@@ -51,10 +56,12 @@ def target_weights(
     book is approximately market-neutral ex ante (scale clipped to [0.5, 2])."""
     s = score.dropna()
     n = len(s)
-    if n < 10:
+    if n < MIN_NAMES:
         return pd.Series(dtype=float)
     k = max(1, int(round(n * q)))
-    ranked = s.sort_values()
+    if mode == "long_short":
+        k = min(k, n // 2)  # keep the legs disjoint
+    ranked = s.sort_values(kind="stable")  # ties broken by column order
     w = pd.Series(0.0, index=s.index)
     w[ranked.index[-k:]] = 1.0 / k
     if mode == "long_short":
@@ -75,7 +82,7 @@ def run_portfolio(
     """Simulate the strategy. Returns daily net returns, holdings log and turnover."""
     rets = close.pct_change(fill_method=None)
     idx = close.index
-    valid = score.notna().sum(axis=1) >= 20
+    valid = score.notna().sum(axis=1) >= MIN_NAMES
     if p.start:
         valid &= idx >= pd.Timestamp(p.start)
     if p.end:
@@ -164,6 +171,49 @@ def run_portfolio(
         "turnover": pd.DataFrame(turnover_log),
         "holdings": holdings_log,
         "rebalance_dates": rdates,
+    }
+
+
+def run_native(engine, score_ok: pd.DataFrame, columns: list[str], p: BacktestParams) -> dict:
+    """Same contract as ``run_portfolio``. ``score_ok`` says which stocks can be scored."""
+    idx = score_ok.index
+    valid = score_ok.sum(axis=1).to_numpy() >= MIN_NAMES
+    if p.start:
+        valid &= idx >= pd.Timestamp(p.start)
+    if p.end:
+        valid &= idx <= pd.Timestamp(p.end)
+    where = np.flatnonzero(valid)
+    if not len(where) or where[0] + p.lag >= len(idx):
+        raise ValueError("no dates with enough valid scores in the selected range")
+    first, last = int(where[0]), int(where[-1])
+    out = engine.run(
+        [p.weights.get(k, 0.0) for k in columns],
+        p.rebalance_days,
+        p.quantile,
+        p.cost_bps,
+        p.lag,
+        p.mode == "long_short",
+        p.beta_neutral,
+        first,
+        last,
+    )
+    span = slice(first + p.lag, min(last + p.lag, len(idx) - 1) + 1)
+    net = out["returns"].copy()
+    gross = net.copy()
+    gross[out["exec"]] += out["turnover"] * p.cost_bps * 1e-4
+    names = score_ok.columns
+    return {
+        "returns": pd.Series(net, idx)[span],
+        "gross_returns": pd.Series(gross, idx)[span],
+        "turnover": pd.DataFrame({"date": idx[out["exec"]], "turnover": out["turnover"]}),
+        "holdings": [
+            {
+                "date": idx[out["signal"][-1]],
+                "long": sorted(names[out["longs"]]),
+                "short": sorted(names[out["shorts"]]),
+            }
+        ],
+        "rebalance_dates": list(idx[out["signal"]]),
     }
 
 
@@ -259,17 +309,15 @@ def forward_returns(close: pd.DataFrame, horizon: int, lag: int) -> pd.DataFrame
 def quantile_returns(
     score: pd.DataFrame, fwd: pd.DataFrame, dates, n_q: int, periods_per_year: float
 ) -> list[dict]:
-    rows = []
-    for d in dates:
-        s, f = score.loc[d], fwd.loc[d]
-        ok = s.notna() & f.notna()
-        if ok.sum() < n_q * 5:
-            continue
-        b = pd.qcut(s[ok].rank(method="first"), n_q, labels=False)
-        rows.append(f[ok].groupby(b).mean())
-    if not rows:
+    s, f = score.loc[dates], fwd.loc[dates].reindex(columns=score.columns)
+    ok = s.notna() & f.notna()
+    ok = ok[ok.sum(axis=1) >= n_q * 5]
+    if ok.empty:
         return []
-    mean = pd.concat(rows, axis=1).mean(axis=1)
+    s, f = s.loc[ok.index].where(ok), f.loc[ok.index].where(ok)
+    n = ok.sum(axis=1)
+    bucket = np.ceil(s.rank(axis=1, method="first").mul(n_q).div(n, axis=0) - 1e-9) - 1
+    mean = pd.Series({q: f.where(bucket == q).mean(axis=1).mean() for q in range(n_q)})
     return [
         {
             "quantile": int(q) + 1,
