@@ -5,22 +5,70 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
-@theme {
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --panel-2: #eef0f3;
+  --line: #e2e5ea;
+  --line-2: #c9ced6;
+  --ink: #14171c;
+  --ink-2: #474e59;
+  --mute: #69717d;
+  --up: #0b7f4f;
+  --down: #c9352f;
+  --accent: #257de0;
+  --accent-ink: #1757ac;
+  --series-2: #f47230;
+  --placebo: #8a929e;
+  --warn: #8a5a00;
+  /* Heatmap tiles carry white text in both themes. */
+  --tile-mid: #6b7380;
+  --tile-up: #0b7f4f;
+  --tile-down: #c9352f;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1114;
+  --panel: #171a1f;
+  --panel-2: #20242a;
+  --line: #282d34;
+  --line-2: #414853;
+  --ink: #eceef1;
+  --ink-2: #b2b8c1;
+  --mute: #8b939e;
+  --up: #3fb87f;
+  --down: #ee6a61;
+  --accent: #338ced;
+  --accent-ink: #84b9f3;
+  --series-2: #e76624;
+  --placebo: #7d8590;
+  --warn: #e0ad4e;
+  --tile-mid: #3a4049;
+  --tile-up: #17784f;
+  --tile-down: #b5403a;
+}
+
+@theme inline {
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-  --color-bg: #0d0e10;
-  --color-panel: #131518;
-  --color-panel-2: #1a1d21;
-  --color-line: #23262b;
-  --color-line-2: #30343a;
-  --color-ink: #e4e4e1;
-  --color-ink-2: #a9aaa6;
-  --color-mute: #707276;
-  --color-up: #4fae7d;
-  --color-down: #d9605a;
-  --color-accent: #d6a656;
-  --color-gold: #d6a656;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-mute: var(--mute);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-warn: var(--warn);
 }
 
 html,
@@ -51,40 +99,39 @@ input[type="range"] {
   height: 16px;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 2px;
+  height: 3px;
+  border-radius: 2px;
   background: var(--color-line-2);
 }
 input[type="range"]::-moz-range-track {
-  height: 2px;
+  height: 3px;
+  border-radius: 2px;
   background: var(--color-line-2);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 10px;
-  height: 10px;
-  margin-top: -4px;
-  border-radius: 1px;
-  background: var(--color-ink);
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  background: var(--accent);
   cursor: pointer;
 }
 input[type="range"]::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   border: 0;
-  border-radius: 1px;
-  background: var(--color-ink);
+  border-radius: 50%;
+  background: var(--accent);
 }
-input[type="date"],
-select {
-  color-scheme: dark;
-}
-
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a2d32;
+  background: var(--line-2);
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -92,4 +139,13 @@ select {
 
 .recharts-default-tooltip .recharts-tooltip-item {
   color: var(--color-ink) !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.recharts-surface:focus,
+.recharts-wrapper *:focus {
+  outline: none;
 }

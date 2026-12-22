@@ -3,12 +3,16 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useLiveStatus, useScreener } from "../lib/hooks";
 import { pct } from "../lib/format";
+import { useTheme } from "../lib/theme";
 
 const NAV = [
-  { to: "/", label: "Market" },
-  { to: "/screener", label: "Signals" },
+  { to: "/", label: "Luck test" },
   { to: "/backtest", label: "Backtest" },
-  { to: "/methodology", label: "Notes" },
+  { to: "/forward", label: "Forward test" },
+  { to: "/signals", label: "Signals" },
+  { to: "/market", label: "Market" },
+  { to: "/data", label: "Data" },
+  { to: "/methods", label: "Methods" },
 ];
 
 const MARKET_STATE: Record<string, string> = {
@@ -20,16 +24,21 @@ const MARKET_STATE: Record<string, string> = {
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { status, connected } = useLiveStatus();
+  const { theme, toggle } = useTheme();
   const ready = status?.status === "ready";
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="border-line bg-bg sticky top-0 z-40 border-b">
-        <div className="mx-auto flex h-11 max-w-[1600px] items-center gap-8 px-4">
-          <NavLink to="/" className="num text-ink text-[13px] font-medium tracking-tight">
-            factorlab
+      <header className="border-line bg-panel sticky top-0 z-40 border-b">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-6 px-4 sm:px-6">
+          <NavLink
+            to="/"
+            className="text-ink flex items-center gap-2 text-[15px] font-semibold tracking-tight"
+          >
+            <img src="/favicon.svg" alt="" className="h-6 w-6" />
+            <span className="hidden sm:inline">factorlab</span>
           </NavLink>
-          <nav className="flex h-full items-center gap-5">
+          <nav className="flex h-full min-w-0 [scrollbar-width:none] items-center gap-5 overflow-x-auto">
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
@@ -37,8 +46,10 @@ export default function Layout({ children }: { children: ReactNode }) {
                 end={n.to === "/"}
                 className={({ isActive }) =>
                   clsx(
-                    "flex h-full items-center border-b text-[13px]",
-                    isActive ? "border-ink text-ink" : "text-mute hover:text-ink-2 border-transparent",
+                    "flex h-full shrink-0 items-center border-b-2 pt-0.5 text-sm",
+                    isActive
+                      ? "border-accent text-ink font-medium"
+                      : "text-ink-2 hover:text-ink border-transparent",
                   )
                 }
               >
@@ -46,10 +57,10 @@ export default function Layout({ children }: { children: ReactNode }) {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-5">
+          <div className="ml-auto flex shrink-0 items-center gap-4">
             {ready && <TickerSearch />}
             {status && (
-              <span className="num text-mute hidden text-[11px] md:inline">
+              <span className="num text-mute hidden text-xs xl:inline">
                 <span
                   className={clsx(
                     "mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle",
@@ -57,7 +68,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                     !connected && "opacity-30",
                   )}
                 />
-                mkt {MARKET_STATE[status.market.state]}
+                Market {MARKET_STATE[status.market.state]}
                 {status.updated_at &&
                   ` · ${new Date(status.updated_at).toLocaleTimeString([], {
                     hour: "2-digit",
@@ -65,14 +76,22 @@ export default function Layout({ children }: { children: ReactNode }) {
                   })}`}
               </span>
             )}
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              className="border-line-2 text-ink-2 hover:bg-panel-2 h-8 w-8 rounded-md border text-sm"
+            >
+              {theme === "dark" ? "☀" : "☾"}
+            </button>
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6">
         {ready ? children : <Boot message={status?.message} error={status?.error} />}
       </main>
-      <footer className="text-mute mx-auto w-full max-w-[1600px] px-4 py-3 text-[11px]">
-        Prices from Yahoo Finance, possibly delayed. Not investment advice.
+      <footer className="text-mute mx-auto w-full max-w-[1440px] px-4 py-5 text-xs sm:px-6">
+        Prices from Yahoo Finance, possibly delayed. A research project, not investment advice.
       </footer>
     </div>
   );
@@ -140,18 +159,19 @@ function TickerSearch() {
           if (e.key === "Enter" && results[sel]) go(results[sel].ticker);
           if (e.key === "Escape") inputRef.current?.blur();
         }}
-        placeholder="Ticker  /"
-        className="num border-line bg-panel placeholder:text-mute focus:border-line-2 w-44 border px-2 py-1 text-xs focus:outline-none"
+        aria-label="Find a stock"
+        placeholder="Find a stock  /"
+        className="border-line-2 bg-bg placeholder:text-mute hidden h-8 w-40 rounded-md border px-2.5 text-sm md:block"
       />
       {open && results.length > 0 && (
-        <div className="border-line-2 bg-panel absolute right-0 mt-1 w-72 border">
+        <div className="border-line-2 bg-panel absolute right-0 mt-1 w-80 overflow-hidden rounded-lg border py-1 shadow-lg">
           {results.map((r, i) => (
             <button
               key={r.ticker}
               onMouseDown={() => go(r.ticker)}
               onMouseEnter={() => setSel(i)}
               className={clsx(
-                "flex w-full items-center gap-3 px-2 py-1 text-left text-xs",
+                "flex w-full items-center gap-3 px-3 py-1.5 text-left text-[13px]",
                 i === sel && "bg-panel-2",
               )}
             >

@@ -1,7 +1,8 @@
-.PHONY: setup dev api web build serve test
+.PHONY: setup dev api web build serve native test
 
 setup:            ## install backend + frontend dependencies
-	python3 -m venv .venv && .venv/bin/pip install -r backend/requirements-dev.txt
+	python3 -m venv .venv
+	cd backend && ../.venv/bin/pip install -r requirements-dev.txt
 	cd frontend && npm install
 
 api:              ## run the API with auto-reload on :8765
@@ -18,6 +19,9 @@ build:            ## build the frontend into frontend/dist
 
 serve: build      ## production-style: one process serves API + built SPA on :8765
 	cd backend && ../.venv/bin/uvicorn app.main:app --port 8765 --timeout-graceful-shutdown 3
+
+native:           ## rebuild the C++ kernel after editing backend/native/src
+	cd backend && ../.venv/bin/pip install --force-reinstall --no-deps ./native
 
 test:
 	cd backend && ../.venv/bin/python -m pytest -q

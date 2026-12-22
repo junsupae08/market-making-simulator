@@ -1,20 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Mover } from "../api";
 import Treemap, { Legend as HeatLegend } from "../components/Treemap";
-import { axisTick, Card, Chg, ErrorBox, gridStroke, Seg, Spinner, tooltipStyle } from "../components/ui";
+import { axisTick, Card, Chg, ErrorBox, gridStroke, Key, Seg, Spinner, tooltipStyle } from "../components/ui";
 import { useScored } from "../lib/hooks";
 import { num, pct, retColor, signed, usd } from "../lib/format";
 import type { Scored } from "../lib/scoring";
@@ -36,22 +26,22 @@ export default function Overview() {
   return (
     <div className="space-y-4">
       <div className="border-line flex flex-wrap items-baseline gap-x-8 gap-y-2 border-b pb-3">
-        <h1 className="text-lg font-medium">S&P 500</h1>
+        <h1 className="text-[26px] font-semibold tracking-tight">S&P 500 today</h1>
         <Fig label="SPY">
           {usd(d.spy.price)} <Chg v={d.spy.chg_1d} />
         </Fig>
         <Fig label="YTD">
           <Chg v={d.spy.chg_ytd} d={1} />
         </Fig>
-        <Fig label="adv / dec">
+        <Fig label="up / down">
           <span className="text-up">{b.advancers}</span> / <span className="text-down">{b.decliners}</span>
         </Fig>
-        <Fig label="> 50d">{pct(b.above_50, 0, false)}</Fig>
-        <Fig label="> 200d">{pct(b.above_200, 0, false)}</Fig>
-        <Fig label="52w hi / lo">
+        <Fig label="Above 50-day avg">{pct(b.above_50, 0, false)}</Fig>
+        <Fig label="Above 200-day avg">{pct(b.above_200, 0, false)}</Fig>
+        <Fig label="52-week highs / lows">
           {b.new_highs} / {b.new_lows}
         </Fig>
-        <Fig label="median stock">
+        <Fig label="Median stock">
           <Chg v={b.median_chg} />
         </Fig>
         <span className="num text-mute ml-auto text-xs">{d.as_of}</span>
@@ -112,7 +102,7 @@ export default function Overview() {
                   ).map(([k, cap]) => (
                     <td key={k} className="px-0.5 py-0.5 text-right">
                       <span
-                        className="num inline-block w-16 px-1.5 py-0.5 text-right text-[12px] text-[#f2f2ef]"
+                        className="num inline-block w-16 px-1.5 py-0.5 text-right text-[12px] text-white"
                         style={{ background: retColor(s[k], cap) }}
                       >
                         {pct(s[k], 1)}
@@ -129,7 +119,7 @@ export default function Overview() {
         <Card
           title="Current signals"
           right={
-            <Link to="/screener" className="text-mute hover:text-ink text-xs">
+            <Link to="/signals" className="text-mute hover:text-ink text-xs">
               all →
             </Link>
           }
@@ -148,78 +138,71 @@ export default function Overview() {
         <MoverCard title="Volume vs 20d avg" rows={d.unusual_volume} showVol />
       </div>
 
-      <Card title="Breadth, 1y">
-        <div className="h-64">
-          <ResponsiveContainer>
-            <ComposedChart
-              data={d.breadth_history.map(([t, b200, ew, spy]) => ({
-                t,
-                b200: b200 === null ? null : b200 * 100,
-                ew,
-                spy,
-              }))}
-              margin={{ left: 0, right: 0, top: 5 }}
-            >
-              <CartesianGrid stroke={gridStroke} vertical={false} />
-              <XAxis
-                dataKey="t"
-                tick={axisTick}
-                minTickGap={60}
-                tickFormatter={(t: string) => t.slice(0, 7)}
-              />
-              <YAxis
-                yAxisId="l"
-                domain={[0, 100]}
-                tick={axisTick}
-                tickFormatter={(v: number) => `${v}%`}
-                width={40}
-              />
-              <YAxis
-                yAxisId="r"
-                orientation="right"
-                domain={["auto", "auto"]}
-                tick={axisTick}
-                tickFormatter={(v: number) => num(v, 2)}
-                width={40}
-              />
-              <Tooltip
-                {...tooltipStyle}
-                formatter={(v, n) => (n === "% above 200d" ? `${Number(v).toFixed(1)}%` : num(Number(v), 3))}
-              />
-              <Legend verticalAlign="top" height={24} iconType="plainline" wrapperStyle={{ fontSize: 11 }} />
-              <Area
-                yAxisId="l"
-                dataKey="b200"
-                name="% above 200d"
-                stroke="#707276"
-                fill="#707276"
-                fillOpacity={0.12}
-                strokeWidth={1}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                yAxisId="r"
-                dataKey="spy"
-                name="SPY"
-                stroke="#e4e4e1"
-                strokeWidth={1.25}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                yAxisId="r"
-                dataKey="ew"
-                name="equal-weight"
-                stroke="#d6a656"
-                strokeWidth={1.25}
-                dot={false}
-                isAnimationActive={false}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Stocks above their 200-day average, 1y">
+          <History
+            data={d.breadth_history.map(([t, v]) => ({ t, a: v === null ? null : v * 100 }))}
+            series={[["a", "% above", "var(--accent)"]]}
+            unit="%"
+          />
+        </Card>
+        <Card
+          title="Average stock against the index, 1y"
+          right={
+            <>
+              <Key color="var(--accent)">Equal weight</Key>
+              <Key color="var(--series-2)">SPY</Key>
+            </>
+          }
+        >
+          <History
+            data={d.breadth_history.map(([t, , ew, spy]) => ({
+              t,
+              a: ew === null ? null : (ew - 1) * 100,
+              b: spy === null ? null : (spy - 1) * 100,
+            }))}
+            series={[
+              ["a", "Equal weight", "var(--accent)"],
+              ["b", "SPY", "var(--series-2)"],
+            ]}
+            unit="%"
+          />
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function History({
+  data,
+  series,
+  unit,
+}: {
+  data: { t: string; a: number | null; b?: number | null }[];
+  series: ["a" | "b", string, string][];
+  unit: string;
+}) {
+  return (
+    <div className="h-56">
+      <ResponsiveContainer>
+        <LineChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
+          <CartesianGrid stroke={gridStroke} vertical={false} />
+          <XAxis dataKey="t" tick={axisTick} minTickGap={60} tickFormatter={(t: string) => t.slice(0, 7)} />
+          <YAxis tick={axisTick} width={44} tickFormatter={(v: number) => `${v}${unit}`} />
+          <Tooltip {...tooltipStyle} formatter={(v) => `${Number(v).toFixed(1)}${unit}`} />
+          {series.map(([k, name, color]) => (
+            <Line
+              key={k}
+              dataKey={k}
+              name={name}
+              stroke={color}
+              strokeWidth={2}
+              dot={false}
+              isAnimationActive={false}
+            />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }

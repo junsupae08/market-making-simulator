@@ -1,10 +1,20 @@
 import clsx from "clsx";
 import { useMemo, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { FactorMeta } from "../api";
 import WeightPanel from "../components/WeightPanel";
-import { axisTick, Card, Chg, ErrorBox, Seg, SignalBadge, Spinner, tooltipStyle } from "../components/ui";
+import {
+  axisTick,
+  Card,
+  Chg,
+  ErrorBox,
+  PageHeader,
+  Seg,
+  SignalBadge,
+  Spinner,
+  tooltipStyle,
+} from "../components/ui";
 import { useFactors, useScored } from "../lib/hooks";
 import { big, isNum, pct, SECTOR_SHORT, signed, usd, zColor } from "../lib/format";
 import type { Scored, Signal } from "../lib/scoring";
@@ -105,78 +115,88 @@ export default function Screener() {
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-      <aside className="lg:sticky lg:top-15 lg:self-start">
-        <Card title="Weights">
-          <WeightPanel />
-          <div className="border-line text-mute mt-3 flex items-center justify-between border-t pt-2 text-xs">
-            bucket
-            <Seg
-              value={quantile}
-              onChange={setQuantile}
-              options={[
-                { value: 0.05, label: "5%" },
-                { value: 0.1, label: "10%" },
-                { value: 0.2, label: "20%" },
-              ]}
-            />
-          </div>
-        </Card>
-      </aside>
-
-      <div className="min-w-0 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Seg
-            value={view}
-            onChange={setView}
-            options={[
-              { value: "table", label: "Ranking" },
-              { value: "book", label: "Book" },
-            ]}
-          />
-          {view === "table" && (
-            <>
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="filter"
-                className="border-line bg-panel placeholder:text-mute w-32 border px-2 py-0.5 text-xs focus:outline-none"
-              />
-              <select
-                value={sector}
-                onChange={(e) => setSector(e.target.value)}
-                className="border-line bg-panel text-ink-2 border px-1 py-0.5 text-xs focus:outline-none"
-              >
-                {sectors.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
+    <div className="space-y-4">
+      <PageHeader title="Signals">
+        Today's ranking of the S&P 500 under your weights. A description of where stocks stand on each factor,
+        not a prediction: the{" "}
+        <Link to="/" className="text-accent-ink hover:underline">
+          luck test
+        </Link>{" "}
+        explains why.
+      </PageHeader>
+      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="lg:sticky lg:top-18 lg:self-start">
+          <Card title="Weights">
+            <WeightPanel />
+            <div className="border-line text-mute mt-3 flex items-center justify-between border-t pt-2 text-xs">
+              bucket
               <Seg
-                value={sig}
-                onChange={setSig}
+                value={quantile}
+                onChange={setQuantile}
                 options={[
-                  { value: "ALL", label: "all" },
-                  { value: "LONG", label: "long" },
-                  { value: "SHORT", label: "short" },
+                  { value: 0.05, label: "5%" },
+                  { value: 0.1, label: "10%" },
+                  { value: 0.2, label: "20%" },
                 ]}
               />
-            </>
-          )}
-          <span className="num text-mute ml-auto text-xs">
-            {rows.length} of {scored.length} · {data?.as_of}
-          </span>
-          {view === "table" && (
-            <button onClick={exportCsv} className="text-mute hover:text-ink text-xs">
-              csv
-            </button>
+            </div>
+          </Card>
+        </aside>
+
+        <div className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Seg
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "table", label: "Ranking" },
+                { value: "book", label: "Book" },
+              ]}
+            />
+            {view === "table" && (
+              <>
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="filter"
+                  className="border-line-2 bg-panel placeholder:text-mute w-36 rounded-md border px-2 py-1 text-xs"
+                />
+                <select
+                  value={sector}
+                  onChange={(e) => setSector(e.target.value)}
+                  className="border-line-2 bg-panel text-ink-2 rounded-md border px-1.5 py-1 text-xs"
+                >
+                  {sectors.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+                <Seg
+                  value={sig}
+                  onChange={setSig}
+                  options={[
+                    { value: "ALL", label: "all" },
+                    { value: "LONG", label: "long" },
+                    { value: "SHORT", label: "short" },
+                  ]}
+                />
+              </>
+            )}
+            <span className="num text-mute ml-auto text-xs">
+              {rows.length} of {scored.length} · {data?.as_of}
+            </span>
+            {view === "table" && (
+              <button onClick={exportCsv} className="text-mute hover:text-ink text-xs">
+                Download CSV
+              </button>
+            )}
+          </div>
+
+          {view === "table" ? (
+            <RankTable rows={rows} factors={factors} sort={sort} setSort={setSort} neutral={sectorNeutral} />
+          ) : (
+            <Book scored={scored} factors={factors} neutral={sectorNeutral} />
           )}
         </div>
-
-        {view === "table" ? (
-          <RankTable rows={rows} factors={factors} sort={sort} setSort={setSort} neutral={sectorNeutral} />
-        ) : (
-          <Book scored={scored} factors={factors} neutral={sectorNeutral} />
-        )}
       </div>
     </div>
   );
@@ -228,7 +248,7 @@ function RankTable({
   );
 
   return (
-    <div className="border-line bg-panel border">
+    <div className="border-line bg-panel overflow-hidden rounded-lg border">
       <div className="max-h-[calc(100vh-150px)] overflow-auto">
         <table className="w-full text-[13px]">
           <thead className="text-mute text-xs">
@@ -408,9 +428,9 @@ function Book({ scored, factors, neutral }: { scored: Scored[]; factors: FactorM
                 <XAxis type="number" tick={axisTick} />
                 <YAxis type="category" dataKey="sector" tick={axisTick} width={76} />
                 <Tooltip {...tooltipStyle} formatter={(v) => `${Number(v).toFixed(1)}%`} />
-                <ReferenceLine x={0} stroke="#30343a" />
-                <Bar dataKey="long" name="long" stackId="a" fill="#4fae7d" />
-                <Bar dataKey="short" name="short" stackId="a" fill="#d9605a" />
+                <ReferenceLine x={0} stroke="var(--line-2)" />
+                <Bar dataKey="long" name="long" stackId="a" fill="var(--up)" />
+                <Bar dataKey="short" name="short" stackId="a" fill="var(--down)" />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -422,9 +442,9 @@ function Book({ scored, factors, neutral }: { scored: Scored[]; factors: FactorM
                 <XAxis dataKey="factor" tick={axisTick} interval={0} />
                 <YAxis tick={axisTick} />
                 <Tooltip {...tooltipStyle} formatter={(v) => Number(v).toFixed(2)} />
-                <ReferenceLine y={0} stroke="#30343a" />
-                <Bar dataKey="long" name="long" fill="#4fae7d" />
-                <Bar dataKey="short" name="short" fill="#d9605a" />
+                <ReferenceLine y={0} stroke="var(--line-2)" />
+                <Bar dataKey="long" name="long" fill="var(--up)" />
+                <Bar dataKey="short" name="short" fill="var(--down)" />
               </BarChart>
             </ResponsiveContainer>
           </div>

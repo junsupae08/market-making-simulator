@@ -5,3 +5,9 @@ data/*.parquet
 data/*.json
 data/*.csv
 .git
+
+data/studies
+backend/native/build
+**/*.so
+**/*.egg-info
+**/__pycache__

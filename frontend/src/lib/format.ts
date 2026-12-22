@@ -24,25 +24,19 @@ export const signed = (x: number | null | undefined, d = 2) =>
 export const tone = (x: number | null | undefined) =>
   !isNum(x) || x === 0 ? "text-ink-2" : x > 0 ? "text-up" : "text-down";
 
-/** Diverging red/green background for a return, saturating at ±cap. */
+/** Diverging red/green tile background for a return, saturating at ±cap. */
 export function retColor(x: number | null | undefined, cap = 0.03): string {
-  if (!isNum(x)) return "#1a1d21";
+  if (!isNum(x)) return "var(--tile-mid)";
   const t = Math.max(-1, Math.min(1, x / cap));
-  const base = [32, 34, 37];
-  const up = [46, 125, 84];
-  const dn = [168, 58, 54];
-  const tgt = t > 0 ? up : dn;
-  const a = Math.pow(Math.abs(t), 0.8);
-  const c = base.map((b, i) => Math.round(b + (tgt[i] - b) * a));
-  return `rgb(${c[0]},${c[1]},${c[2]})`;
+  const share = Math.round(Math.pow(Math.abs(t), 0.8) * 100);
+  return `color-mix(in oklab, var(--tile-${t > 0 ? "up" : "down"}) ${share}%, var(--tile-mid))`;
 }
 
-/** Diverging colour for z-scores (−2..+2). */
+/** Diverging wash for z-scores (−2..+2). */
 export function zColor(z: number | null | undefined): string {
   if (!isNum(z)) return "transparent";
   const t = Math.max(-1, Math.min(1, z / 2));
-  const a = Math.abs(t) * 0.45;
-  return t > 0 ? `rgba(79,174,125,${a})` : `rgba(217,96,90,${a})`;
+  return `color-mix(in srgb, var(--${t > 0 ? "up" : "down"}) ${Math.round(Math.abs(t) * 32)}%, transparent)`;
 }
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -60,3 +54,13 @@ export const SECTOR_SHORT: Record<string, string> = {
   "Real Estate": "Real Estate",
   Materials: "Materials",
 };
+
+/** Round tick positions covering [lo, hi], about `count` of them. */
+export function niceTicks(lo: number, hi: number, count = 6): number[] {
+  const raw = (hi - lo) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const from = Math.floor(lo / step + 1e-9);
+  const to = Math.ceil(hi / step - 1e-9);
+  return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toFixed(10)));
+}

@@ -91,7 +91,7 @@ export default function Treemap({
                 key={d.ticker}
                 onClick={() => nav(`/stock/${d.ticker}`)}
                 onMouseMove={(e) => setHover({ leaf: d, x: e.clientX, y: e.clientY })}
-                className="hover:outline-ink absolute flex cursor-pointer flex-col items-center justify-center overflow-hidden text-[#f2f2ef] hover:z-10 hover:outline hover:outline-1"
+                className="hover:outline-ink absolute flex cursor-pointer flex-col items-center justify-center overflow-hidden text-white hover:z-10 hover:outline hover:outline-1"
                 style={{
                   left: leaf.x0,
                   top: leaf.y0,
@@ -166,7 +166,7 @@ export function Legend({ metric }: { metric: Metric }) {
       {steps.map((s) => (
         <div
           key={s}
-          className="num flex h-4 w-10 items-center justify-center text-[10px] text-[#f2f2ef]"
+          className="num flex h-4 w-10 items-center justify-center text-[10px] text-white"
           style={{ background: retColor(s * cap, cap) }}
         >
           {metric === "score"

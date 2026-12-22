@@ -1,58 +1,69 @@
 # factorlab
 
-A web app for ranking S&P 500 stocks with price and fundamental factors and testing whether those rankings would actually have made money.
+A stock-strategy backtester that tries to prove its own results wrong.
 
-It pulls daily data for the ~500 current constituents from Yahoo Finance, computes ten cross-sectional factor scores, and serves them to a React frontend. You can change factor weights and watch the rankings update. You can also run a long/short backtest of any weighting and check it with a walk-forward split.
+If you test enough trading strategies, the best one always looks good. factorlab tests 1,530 of them on 17 years of S&P 500 data, then runs the same search on hundreds of scrambled markets where no strategy can work. If the scrambled searches find winners just as good, the real winner is not evidence of anything.
 
-![market page](docs/market.png)
+They do. The best real strategy has a Sharpe ratio of 0.48 and a p-value of 0.023 on its own. But 45% of scrambled searches do at least as well.
 
-## Running it
-
-Needs Python 3.11+ and Node 20+.
-
-```
-make setup   # venv + npm install
-make dev     # API on :8765, Vite on :5173
-make test
-```
-
-The first start downloads about seven years of prices and caches them under `data/`, which takes around a minute. Later starts only fetch the last few days. While the market is open the server refreshes prices about once a minute and pushes an update to open tabs over server-sent events.
-
-`make serve` builds the frontend and serves everything from one process. There's also a Dockerfile and a `render.yaml`.
-
-## What's in it
-
-- **Market:** a treemap of the index colored by return or by signal score, plus sector returns, breadth and movers.
-- **Signals:** every stock ranked by a weighted composite of factor z-scores. The weights are sliders, and scoring runs in the browser, so re-ranking is immediate. There's also a "book" view showing sector and factor exposure of the long and short buckets.
-- **Stock page:** price chart with the usual indicators, a per-factor breakdown of the score, fundamentals and peers.
-- **Backtest:** long/short or long-only, configurable rebalance frequency, bucket size, costs and execution lag. It reports the usual return stats plus rank IC, quintile returns and per-factor IC. A walk-forward option fits weights on one period and tests them on the next.
-
-`backend/app/factors.py` has the factor definitions and `backend/app/backtest.py` the simulation. Signals are formed at the close and traded at the next close by default. Positions drift between rebalances, and costs are charged on turnover against the drifted book. Value and quality are built from current fundamentals, so they're excluded from backtests.
+![The best of 1,530 strategies against placebo searches](docs/study.jpg)
 
 ## Results
 
-Monthly rebalance, top/bottom 10% within sector, leg betas matched, 5 bps costs, Sep 2020 to Dec 2026:
+January 2010 to 21 December 2026. Long the top-ranked stocks, short the bottom-ranked, ranked within sector, leg betas matched, 5 bps trading cost.
 
-| factor | CAGR | Sharpe | max DD | rank IC | t |
-|---|---:|---:|---:|---:|---:|
-| momentum 6-1 | 4.2% | 0.29 | -41% | 0.004 | 0.22 |
-| momentum 12-1 | 1.2% | 0.19 | -58% | 0.012 | 0.59 |
-| RSI oversold | 0.4% | 0.12 | -42% | 0.008 | 0.50 |
-| trend 200d | -2.1% | 0.06 | -41% | -0.007 | -0.32 |
-| 52w high | -4.1% | -0.14 | -43% | -0.009 | -0.44 |
-| 1m reversal | -5.8% | -0.20 | -54% | -0.003 | -0.24 |
-| low beta | -6.4% | -0.28 | -56% | -0.027 | -1.07 |
-| low vol | -13.7% | -0.74 | -71% | -0.024 | -1.20 |
+| Test of the best strategy | Result | Reads as |
+|---|---:|---|
+| On its own, ignoring the search | p = 0.023 | looks real |
+| Placebo search, 500 scrambled markets | p = 0.45 | could be luck |
+| Hansen's SPA test | p = 0.41 | could be luck |
+| Deflated Sharpe ratio | 59% to 95% | depends on how trials are counted |
+| Probability of backtest overfitting | 57% | picking the winner doesn't help |
 
-None of these are statistically distinguishable from zero over this window. That isn't surprising for liquid large caps over six years, but it was still more negative than I expected. Low-vol was the worst. Before I added beta matching it lost 28% a year, mostly because the book was carrying a beta of about -0.7 through a strong market.
+- **Trading costs matter most.** With costs set to zero, the best Sharpe rises to 0.80. SPA then gives p = 0.02 and the placebo search p = 0.075, so there may be a small effect that costs consume.
+- **This isn't proof that nothing works.** With this much history, a strategy needs a true Sharpe near 0.95 to be detected 80% of the time.
+- **Using today's index list inflates returns.** Long-only momentum returns 25.3% a year on today's S&P 500 members, and 13.8% on the companies that were members at the time.
 
-![backtest page](docs/backtest.png)
+![The same strategies on two stock lists](docs/data.jpg)
 
-Long-only versions look much better (momentum is around 27% a year against 14% for SPY), but the universe is today's constituents, so that number is mostly survivorship bias. The walk-forward check makes a similar point: weights fit on 2020–23 returned +9.6% a year in-sample and -13.2% a year from 2024 on.
+## What's in the app
 
-## Known issues
+- **Luck test:** the study above, with controls for period, cost and search size.
+- **Backtest:** build a strategy with sliders. The page counts how many variations you've tried and shows what luck alone would have reached by then.
+- **Forward test:** strategies registered in advance, with holdings recorded before they trade. Each record contains the hash of the one before it, so editing an old one breaks the chain.
+- **Signals, Market and stock pages:** today's rankings, a heatmap, charts and score breakdowns, updated about once a minute while the market is open.
+- **Data:** what the survivorship bias is worth, and which companies are still missing.
+- **Methods:** how each number is calculated.
 
-- Survivorship bias, as above. Point-in-time index membership would fix it, but I don't have a free source for it.
-- No borrow costs, market impact or capacity limits.
-- Yahoo's data is unofficial. Adjustments around splits are occasionally off.
-- The tests (`backend/tests`) cover look-ahead, cost accounting, execution timing and a few sanity checks against hand-computed returns, but not the data layer.
+## How it works
+
+**Index membership.** The S&P 500 is rebuilt for each date by walking the published change log backwards from today's list, following ticker renames. 700 of 709 changes reconcile.
+
+**C++ kernel** (`backend/native`). The study needs 768,060 seventeen-year backtests, which take about 50 seconds on a 10-core M5. The same simulator also exists in pandas, written to be readable. The tests require every daily return to match to 1e-12 on random markets with gaps and delistings. On real data one backtest takes about 2 s in pandas on one thread and about 0.5 ms in C++ on all cores (`backend/benchmarks/speed.py`).
+
+**Placebo markets.** Each one gives every stock another stock's whole score history, within its sector. All strategies see the same shuffle. My first version charged placebos their own trading costs, which was wrong: shuffled books are less volatile, so costs hurt their Sharpe more and the bar came out too low. The corrected version is checked by simulation in `backend/tests/test_null.py`.
+
+**Stack.** FastAPI, pandas, C++20 with pybind11, React, TypeScript.
+
+## Running it
+
+Needs Python 3.11+, Node 20+ and a C++20 compiler (on a Mac, `xcode-select --install`).
+
+```
+make setup   # Python and npm dependencies, builds the C++ kernel
+make serve   # everything on http://localhost:8765
+make test
+```
+
+The first start downloads prices back to 2009 and takes a few minutes. The first luck test takes about a minute, then its result is cached. `make dev` runs the API and Vite with auto-reload.
+
+There is also a `Dockerfile` and `render.yaml`. Hosted copies are read-only, so visitors can't add to the forward test.
+
+**Keeping the forward test going.** Books are recorded only while the app is running after a market close. The hash chain shows that records weren't edited one by one, but whoever holds the file could rebuild the whole chain. Committing and pushing `ledger/ledger.jsonl` regularly gives outside evidence of when each record existed.
+
+## Limitations
+
+- Prices are from Yahoo Finance, which drops most delisted companies. 216 former index members have no usable prices. Coverage is 68% of the index in 2010 and 99% in 2026, so some survivorship bias remains.
+- Borrow fees, financing, market impact and taxes aren't modeled.
+- Value and quality scores use current fundamentals, so they're left out of backtests.
+- The factors came from published research, so the real search started long before this one. The true bar is higher than the one shown.

@@ -38,6 +38,7 @@ export interface Status {
   as_of: string | null;
   universe_size: number | null;
   fundamentals_coverage: number;
+  research_ready: boolean;
   history_start: string | null;
 }
 
@@ -169,6 +170,7 @@ export interface BacktestParams {
   beta_neutral: boolean;
   start?: string | null;
   end?: string | null;
+  universe: "pit" | "today";
 }
 
 export type Stats = Record<string, number | null>;
@@ -203,6 +205,107 @@ export interface WalkForwardResult {
   train_ic: ({ factor: string } & ICSummary)[];
   in_sample: { stats: Stats; equity: [string, number, number, number][] };
   out_of_sample: BacktestResult;
+}
+
+export interface StudyParams {
+  max_factors: number;
+  sector_neutral: boolean;
+  beta_neutral: boolean;
+  cost_bps: number;
+  placebos: number;
+  start?: string | null;
+  end?: string | null;
+}
+
+export interface StrategySpec {
+  factors: string[];
+  rebalance_days: number;
+  quantile: number;
+  sharpe: number;
+}
+
+export interface StudyResult {
+  params: StudyParams;
+  start: string;
+  end: string;
+  years: number;
+  trials: number;
+  backtests: number;
+  engine_seconds: number;
+  best: StrategySpec & { cagr: number; t_naive: number; p_naive: number; se: number };
+  top: StrategySpec[];
+  curve: { n: number; real: number; lo: number; mid: number; hi: number }[];
+  histogram: { edges: number[]; real: number[]; placebo: number[] };
+  null_best: { values: number[]; median: number; q95: number };
+  tests: {
+    placebo_p: number;
+    n_eff: number;
+    dsr_all: { hurdle: number; probability: number };
+    dsr_eff: { hurdle: number; probability: number };
+    reality_check_p: number;
+    spa_p: number;
+    pbo: number;
+    pbo_splits: number;
+    prob_oos_loss: number;
+  };
+  cscv: {
+    slope: number;
+    intercept: number;
+    mean_is: number;
+    mean_oos: number;
+    rank_hist: number[];
+    points: [number, number][];
+  };
+  detectable: number;
+}
+
+export interface DataQuality {
+  years: { year: number; members: number; covered: number; joined: number; left: number }[];
+  ever_members: number;
+  still_members: number;
+  events_ok: number;
+  events_bad: number;
+  unreconciled: { date: string; ticker: string; event: string }[];
+  recycled: string[];
+  missing: string[];
+  days: number;
+  stocks: number;
+  price_points: number;
+  bias: {
+    rows: { name: string; pit: { cagr: number; sharpe: number }; today: { cagr: number; sharpe: number } }[];
+    curve: [string, number, number, number][];
+  };
+}
+
+export interface ForwardSpec {
+  name: string;
+  hypothesis: string;
+  weights: Weights;
+  rebalance_days: number;
+  quantile: number;
+  cost_bps: number;
+  sector_neutral: boolean;
+  beta_neutral: boolean;
+}
+
+export interface ForwardStrategy extends ForwardSpec {
+  id: string;
+  registered: string;
+  shuffle_seed?: number | null;
+  books: { signal_date: string; time: string; seq: number; hash: string }[];
+  days: number;
+  total_return: number | null;
+  sharpe: number | null;
+  sharpe_se: number | null;
+  equity: Pt[];
+  long: string[];
+  short: string[];
+}
+
+export interface ForwardResult {
+  strategies: ForwardStrategy[];
+  chain: { ok: boolean; records: number; head?: string; bad_seq?: number; why?: string };
+  as_of: string;
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -240,4 +343,8 @@ export const api = {
   backtest: (p: BacktestParams) => post<BacktestResult>("/api/backtest", p),
   walkForward: (p: BacktestParams & { split: string }) =>
     post<WalkForwardResult>("/api/backtest/walk-forward", p),
+  study: (p: StudyParams) => post<StudyResult>("/api/study", p),
+  data: () => req<DataQuality>("/api/data"),
+  forward: () => req<ForwardResult>("/api/forward"),
+  register: (p: ForwardSpec) => post<ForwardResult>("/api/forward", p),
 };

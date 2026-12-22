@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import "./index.css";
 import App from "./App";
 import { SettingsProvider } from "./lib/settings";
+import { ThemeProvider } from "./lib/theme";
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -15,11 +16,13 @@ const qc = new QueryClient({
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
-      <SettingsProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </SettingsProvider>
+      <ThemeProvider>
+        <SettingsProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </SettingsProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

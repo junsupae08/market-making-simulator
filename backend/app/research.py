@@ -82,6 +82,31 @@ def search_grid(max_factors: int) -> tuple[list[dict], np.ndarray, np.ndarray, n
     return specs, np.array(w), np.array(reb, dtype=np.int32), np.array(q)
 
 
+def search_with_null(
+    engine, w, reb, q, cost_bps, p: StudyParams, first: int, last: int, seed: int = 20100104
+) -> tuple[np.ndarray, np.ndarray]:
+    """Daily returns of every strategy, and their Sharpe ratios on each placebo market.
+
+    The null is "no skill before costs, but the same costs as the real strategy".
+    Charging placebos their own costs would be wrong: a shuffled book is better
+    diversified, so its volatility is lower and the same cost in dollars takes a much
+    bigger bite out of its Sharpe ratio (0.28 against 0.10 here). That pushes the null
+    down and makes real strategies look better than they are. So placebos are run
+    gross, and each strategy's own cost drag is subtracted from its null.
+    """
+
+    def args(cost):
+        return (w, reb, q, cost, p.lag, True, p.beta_neutral, first, last)
+
+    window = slice(first + p.lag, last + p.lag + 1)
+    net = engine.sweep(*args(cost_bps))[window]
+    null = engine.placebo_sharpes(*args(0.0), placebos=p.placebos, seed=seed)
+    if cost_bps:
+        gross = engine.sweep(*args(0.0))[window]
+        null = null - (inf.sharpe(gross) - inf.sharpe(net)) * inf.ANN
+    return net, null
+
+
 class Research:
     def __init__(self):
         self.ready = False
@@ -232,14 +257,11 @@ class Research:
         _, _, engine = self.panel("pit", p.sector_neutral)
         specs, w, reb, q = search_grid(p.max_factors)
         first, last = self.signal_range(p.start, p.end, p.lag)
-        args = (w, reb, q, p.cost_bps, p.lag, True, p.beta_neutral, first, last)
-
         t0 = time.perf_counter()
-        window = slice(first + p.lag, last + p.lag + 1)
-        r = engine.sweep(*args)[window]
-        placebo = engine.placebo_sharpes(*args, placebos=p.placebos, seed=20100104)
+        r, placebo = search_with_null(engine, w, reb, q, p.cost_bps, p, first, last)
         engine_s = time.perf_counter() - t0
 
+        window = slice(first + p.lag, last + p.lag + 1)
         sr_daily = inf.sharpe(r)
         sr = sr_daily * inf.ANN
         n = len(specs)
@@ -265,7 +287,7 @@ class Research:
             "end": dates[-1],
             "years": years,
             "trials": n,
-            "backtests": n * (p.placebos + 1),
+            "backtests": n * (p.placebos + (2 if p.cost_bps else 1)),
             "engine_seconds": engine_s,
             "best": {
                 **specs[best],

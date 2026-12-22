@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import backtest as bt
-from .config import FRONTEND_DIST
+from .config import FRONTEND_DIST, READ_ONLY
 from .engine import ENGINE
 from .factors import DEFAULT_WEIGHTS, factor_meta
 from .research import StudyParams
@@ -170,6 +170,10 @@ async def forward():
 
 @app.post("/api/forward")
 async def register(req: RegisterRequest):
+    if READ_ONLY:
+        raise HTTPException(
+            403, detail="This copy is read-only. Run your own to register strategies."
+        )
     _require_ready()
     try:
         return await run_in_threadpool(ENGINE.register, req.model_dump())

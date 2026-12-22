@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import threading
@@ -14,7 +16,7 @@ import pandas as pd
 
 from . import backtest as bt
 from . import inference as inf
-from .config import BENCHMARK, IDLE_REFRESH_SECONDS, LIVE_REFRESH_SECONDS
+from .config import BENCHMARK, DATA_DIR, IDLE_REFRESH_SECONDS, LIVE_REFRESH_SECONDS
 from .data import PriceStore, intraday
 from .factors import (
     DEFAULT_WEIGHTS,
@@ -34,6 +36,8 @@ from .research import FIRST_SIGNAL, RESEARCH, StudyParams
 from .universe import load_universe
 
 log = logging.getLogger(__name__)
+
+STUDY_VERSION = 2  # bump when the study's method changes, to drop cached results
 
 
 def _clean(x):
@@ -660,8 +664,18 @@ class Engine:
     def study(self, p: StudyParams) -> dict:
         if not RESEARCH.ready:
             raise ValueError("The research panel is still loading; try again in a minute.")
+        close = RESEARCH.close
+        key = hashlib.sha256(
+            f"{STUDY_VERSION}|{p}|{close.index[-1]}|{close.shape}".encode()
+        ).hexdigest()[:16]
+        path = DATA_DIR / "studies" / f"{key}.json"
         with self._study_lock:  # one at a time: a study already uses every core
-            return _clean(RESEARCH.study(p))
+            if path.exists():
+                return json.loads(path.read_text())
+            out = _clean(RESEARCH.study(p))
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(out))
+            return out
 
     def survivorship(self) -> dict:
         """The same strategies on the real index and on today's list applied to the past."""

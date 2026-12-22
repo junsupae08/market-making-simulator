@@ -10,8 +10,14 @@ RUN npx vite build
 FROM python:3.12-slim
 WORKDIR /app
 COPY backend/requirements.txt backend/requirements.txt
-RUN pip install --no-cache-dir -r backend/requirements.txt
+COPY backend/native backend/native
+# the compiler is only needed to build the C++ kernel, so drop it in the same layer
+RUN apt-get update && apt-get install -y --no-install-recommends g++ \
+    && cd backend && pip install --no-cache-dir -r requirements.txt \
+    && apt-get purge -y --auto-remove g++ && apt-get install -y --no-install-recommends libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
 COPY backend/ backend/
+COPY ledger/ ledger/
 COPY --from=web /web/dist frontend/dist
 RUN mkdir -p data
 ENV PORT=8000

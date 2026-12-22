@@ -33,13 +33,13 @@ import { compositeScore } from "../lib/scoring";
 import { useSettings } from "../lib/settings";
 
 const OVERLAYS: [keyof Overlays, string, string][] = [
-  ["sma20", "sma20", "#d6a656"],
-  ["sma50", "sma50", "#7fa7d9"],
-  ["sma200", "sma200", "#b48ad6"],
-  ["bb", "bollinger", "#707276"],
-  ["volume", "volume", "#707276"],
-  ["rsi", "rsi", "#7fa7d9"],
-  ["macd", "macd", "#d6a656"],
+  ["sma20", "SMA 20", "var(--series-2)"],
+  ["sma50", "SMA 50", "var(--accent)"],
+  ["sma200", "SMA 200", "var(--placebo)"],
+  ["bb", "Bollinger", "var(--mute)"],
+  ["volume", "Volume", "var(--mute)"],
+  ["rsi", "RSI", "var(--accent)"],
+  ["macd", "MACD", "var(--accent)"],
 ];
 
 export default function Stock() {
@@ -127,7 +127,7 @@ export default function Stock() {
             {i.sector} · {i.industry}
           </div>
         </div>
-        <div className="num flex items-baseline gap-6 text-[13px]">
+        <div className="num flex flex-wrap items-baseline gap-x-6 gap-y-1 text-[13px]">
           {(
             [
               ["1w", i.chg_5d],
@@ -178,7 +178,12 @@ export default function Stock() {
                     key={k}
                     checked={ov[k]}
                     onChange={(b) => setOv({ ...ov, [k]: b })}
-                    label={<span style={{ color: ov[k] ? color : undefined }}>{label}</span>}
+                    label={
+                      <span className="flex items-center gap-1.5">
+                        {ov[k] && <span className="h-0.5 w-3 rounded" style={{ background: color }} />}
+                        {label}
+                      </span>
+                    }
                   />
                 ))}
               </div>
@@ -266,13 +271,13 @@ export default function Stock() {
                   tickFormatter={(t: string) => t.slice(0, 7)}
                 />
                 <YAxis domain={[0, 100]} ticks={[0, 10, 50, 90, 100]} tick={axisTick} />
-                <ReferenceLine y={90} stroke="#4fae7d" strokeDasharray="2 3" />
-                <ReferenceLine y={10} stroke="#d9605a" strokeDasharray="2 3" />
+                <ReferenceLine y={90} stroke="var(--up)" strokeDasharray="6 4" />
+                <ReferenceLine y={10} stroke="var(--down)" strokeDasharray="6 4" />
                 <Tooltip {...tooltipStyle} formatter={(v) => Number(v).toFixed(0)} />
                 <Line
                   dataKey="v"
                   name="pctl"
-                  stroke="#e4e4e1"
+                  stroke="var(--accent)"
                   strokeWidth={1}
                   dot={false}
                   isAnimationActive={false}
@@ -297,12 +302,12 @@ export default function Stock() {
                   tickFormatter={(t: string) => t.slice(0, 7)}
                 />
                 <YAxis tick={axisTick} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-                <ReferenceLine y={0} stroke="#30343a" />
+                <ReferenceLine y={0} stroke="var(--line-2)" />
                 <Tooltip {...tooltipStyle} formatter={(v) => `${Number(v).toFixed(1)}%`} />
                 <Line
                   dataKey="a"
                   name={d.ticker}
-                  stroke="#d6a656"
+                  stroke="var(--accent)"
                   dot={false}
                   strokeWidth={1.25}
                   isAnimationActive={false}
@@ -310,7 +315,7 @@ export default function Stock() {
                 <Line
                   dataKey="b"
                   name="SPY"
-                  stroke="#707276"
+                  stroke="var(--mute)"
                   dot={false}
                   strokeWidth={1}
                   isAnimationActive={false}

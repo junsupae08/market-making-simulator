@@ -4,6 +4,9 @@ services:
     runtime: docker
     plan: starter
     healthCheckPath: /api/status
+    envVars:
+      - key: FACTORLAB_READ_ONLY
+        value: "1"
     disk:
       name: data
       mountPath: /app/data

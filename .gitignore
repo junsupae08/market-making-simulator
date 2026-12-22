@@ -12,3 +12,4 @@ frontend/dist/
 backend/native/build/
 *.egg-info/
 *.so
+data/studies/
