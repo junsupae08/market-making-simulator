@@ -1,112 +1,58 @@
-# Market-Making Simulator
+# factorlab
 
-A limit order book matching engine and an agent-based market simulator in Python, used to compare market-making strategies, including **Avellaneda–Stoikov** optimal quoting, under different amounts of informed ("toxic") order flow.
+A web app for ranking S&P 500 stocks with price and fundamental factors and testing whether those rankings would actually have made money.
 
-![One simulated day](results/example_day.png)
+It pulls daily data for the ~500 current constituents from Yahoo Finance, computes ten cross-sectional factor scores, and serves them to a React frontend. You can change factor weights and watch the rankings update. You can also run a long/short backtest of any weighting and check it with a walk-forward split.
 
-## What's in here
+![market page](docs/market.png)
 
-| Part | File | What it does |
-|---|---|---|
-| Matching engine | `mmsim/orderbook.py` | Limit, market, cancel and modify orders with price-time priority. O(1) cancels, O(log n) new price levels. |
-| Market simulator | `mmsim/simulator.py` | A hidden true value, slow liquidity providers, noise traders and informed traders, all trading through the order book. |
-| Strategies | `mmsim/strategies.py` | Naive symmetric quoting, linear inventory skew, and Avellaneda–Stoikov (2008). |
-| Metrics | `mmsim/metrics.py` | PnL, drawdown, markouts (adverse selection), inventory statistics. |
-| Benchmarks | `benchmarks/` | Throughput and latency vs. a naive sorted-list order book. |
-| Experiments | `experiments/run_experiments.py` | Runs every experiment below and writes `results/`. |
-| Tests | `tests/` | 34 pytest tests, including a 20,000-operation randomized invariant test. |
+## Running it
 
-## Quick start
-
-```bash
-pip install -r requirements.txt
-pytest                                   # run the test suite
-python benchmarks/bench_orderbook.py     # order book benchmark (~40s)
-python experiments/run_experiments.py    # all experiments + plots (~90s)
-```
-
-## How the market works
-
-Each step is one second, and a session is 23,400 steps (a 6.5-hour trading day). Prices are integer ticks ($0.01).
-
-- **True value** V follows a random walk (0.5 ticks per √step). Nobody sees it except the informed traders.
-- **Liquidity providers** post limit orders 2+ ticks around their *estimate* of V. That estimate is an exponential moving average, so it lags. Their orders expire after 40 steps.
-- **Noise traders** send random buy and sell market orders. They carry no information.
-- **Informed traders** know V. When the book is mispriced by at least 1 tick, they trade against it.
-- **The market maker** sees only the order book. Every step it cancels and re-posts a 5-share bid and ask, according to its strategy, with a hard inventory limit of ±50 shares.
-
-## Strategies
-
-**Symmetric (naive):** quote mid ± 1.5 ticks and ignore inventory.
-
-**Linear skew:** shift both quotes against inventory by 0.5 ticks per lot held.
-
-**Avellaneda–Stoikov:** maximizes expected CARA utility. With inventory q (in lots), risk aversion γ, volatility σ (estimated online with an EWMA), order-arrival decay k, and horizon τ:
+Needs Python 3.11+ and Node 20+.
 
 ```
-reservation price   r = mid − q·γ·σ²·τ
-total spread        δ = γ·σ²·τ + (2/γ)·ln(1 + γ/k)
-bid = r − δ/2       ask = r + δ/2
+make setup   # venv + npm install
+make dev     # API on :8765, Vite on :5173
+make test
 ```
 
-I use a rolling horizon (τ = 100 steps) instead of a fixed end of day, with γ = 0.1 and k = 1.5.
+The first start downloads about seven years of prices and caches them under `data/`, which takes around a minute. Later starts only fetch the last few days. While the market is open the server refreshes prices about once a minute and pushes an update to open tabs over server-sent events.
+
+`make serve` builds the frontend and serves everything from one process. There's also a Dockerfile and a `render.yaml`.
+
+## What's in it
+
+- **Market:** a treemap of the index colored by return or by signal score, plus sector returns, breadth and movers.
+- **Signals:** every stock ranked by a weighted composite of factor z-scores. The weights are sliders, and scoring runs in the browser, so re-ranking is immediate. There's also a "book" view showing sector and factor exposure of the long and short buckets.
+- **Stock page:** price chart with the usual indicators, a per-factor breakdown of the score, fundamentals and peers.
+- **Backtest:** long/short or long-only, configurable rebalance frequency, bucket size, costs and execution lag. It reports the usual return stats plus rank IC, quintile returns and per-factor IC. A walk-forward option fits weights on one period and tests them on the next.
+
+`backend/app/factors.py` has the factor definitions and `backend/app/backtest.py` the simulation. Signals are formed at the close and traded at the next close by default. Positions drift between rebalances, and costs are charged on turnover against the drifted book. Value and quality are built from current fundamentals, so they're excluded from backtests.
 
 ## Results
 
-20 simulated days per configuration. PnL is in dollars per day with 5-share quotes. Full tables are in `results/`.
+Monthly rebalance, top/bottom 10% within sector, leg betas matched, 5 bps costs, Sep 2020 to Dec 2026:
 
-| informed rate | strategy | mean PnL | std PnL | mean / std | max drawdown | mean \|inventory\| | 60-step markout (ticks/share) |
-|---|---|---|---|---|---|---|---|
-| 0 | Symmetric | $53.12 | $23.35 | 2.3 | $12.95 | 23.7 | 1.63 |
-| 0 | Linear skew | $34.21 | $2.24 | 15.3 | $0.73 | 2.2 | 1.60 |
-| 0 | Avellaneda–Stoikov | $69.07 | $2.87 | 24.1 | $0.56 | 2.3 | 1.08 |
-| 2.0 | Symmetric | $1.22 | $25.53 | 0.05 | $28.97 | 29.1 | 0.08 |
-| 2.0 | Linear skew | $50.79 | $2.97 | 17.1 | $0.83 | 2.8 | 0.96 |
-| 2.0 | Avellaneda–Stoikov | $91.78 | $3.34 | 27.5 | $0.81 | 2.7 | 0.78 |
+| factor | CAGR | Sharpe | max DD | rank IC | t |
+|---|---:|---:|---:|---:|---:|
+| momentum 6-1 | 4.2% | 0.29 | -41% | 0.004 | 0.22 |
+| momentum 12-1 | 1.2% | 0.19 | -58% | 0.012 | 0.59 |
+| RSI oversold | 0.4% | 0.12 | -42% | 0.008 | 0.50 |
+| trend 200d | -2.1% | 0.06 | -41% | -0.007 | -0.32 |
+| 52w high | -4.1% | -0.14 | -43% | -0.009 | -0.44 |
+| 1m reversal | -5.8% | -0.20 | -54% | -0.003 | -0.24 |
+| low beta | -6.4% | -0.28 | -56% | -0.027 | -1.07 |
+| low vol | -13.7% | -0.74 | -71% | -0.024 | -1.20 |
 
-![PnL distribution](results/pnl_distribution.png)
+None of these are statistically distinguishable from zero over this window. That isn't surprising for liquid large caps over six years, but it was still more negative than I expected. Low-vol was the worst. Before I added beta matching it lost 28% a year, mostly because the book was carrying a beta of about -0.7 through a strong market.
 
-**1. Inventory control is most of the game.** The naive maker regularly runs into its ±50-share limit. Its daily PnL swings by ±$23 and its drawdowns are 15–35× larger than the skewing strategies'. Skewing quotes against inventory cuts mean |inventory| by about 10×.
+![backtest page](docs/backtest.png)
 
-**2. Informed flow kills the naive maker.** As the informed arrival rate goes from 0 to 2 per step, the naive maker's 60-step markout falls from +1.63 to +0.08 ticks per share and its mean PnL goes to about zero. Informed traders trade in one direction, so a maker that doesn't skew keeps buying from them as the price drops (and selling as it rises).
+Long-only versions look much better (momentum is around 27% a year against 14% for SPY), but the universe is today's constituents, so that number is mostly survivorship bias. The walk-forward check makes a similar point: weights fit on 2020–23 returned +9.6% a year in-sample and -13.2% a year from 2024 on.
 
-![Markouts](results/markouts.png)
+## Known issues
 
-**3. Skewing also protects against adverse selection.** Avellaneda–Stoikov's markouts also fall with informed flow (1.08 → 0.78), but it stays profitable. After a couple of one-sided fills, its quotes move away from the informed side. In this model it even earns more with more informed flow, because informed trading creates volume and pulls the book toward the true value.
-
-![Quotes up close](results/quotes_zoom.png)
-
-**4. Risk aversion has a sweet spot.** Low γ holds too much inventory; high γ quotes too wide and barely trades.
-
-| γ | 0.01 | 0.03 | 0.1 | 0.3 | 1.0 |
-|---|---|---|---|---|---|
-| mean PnL | $51.92 | $92.52 | $82.66 | $39.06 | $4.29 |
-| std PnL | $10.86 | $6.38 | $2.21 | $1.82 | $0.83 |
-| mean \|inventory\| | 14.3 | 6.6 | 2.4 | 1.2 | 0.3 |
-
-![Gamma sweep](results/gamma_sweep.png)
-
-## Order book performance
-
-Same random stream of 20,000 operations (55% new limit orders, 35% cancels, 10% market orders) replayed into a book pre-filled with N resting orders. Measured in Python 3.13 on a 2-core cloud VM.
-
-| resting orders | this book (ops/sec) | p99 latency | naive book (ops/sec) | p99 latency | speedup |
-|---|---|---|---|---|---|
-| 1,000 | 738,000 | 4.6 µs | 66,000 | 103 µs | 11× |
-| 10,000 | 675,000 | 4.7 µs | 10,000 | 712 µs | 68× |
-| 100,000 | 450,000 | 6.8 µs | 616 | 10,670 µs | 730× |
-
-The naive book keeps each side as one sorted list, so inserting shifts the list (O(N)) and cancelling searches it (O(N)). This book keeps a dict of price levels, each an `OrderedDict` (FIFO order plus O(1) delete), plus a heap per side with lazy deletion for the best price, and an order-id index. Cancels are O(1) and adds are O(log levels).
-
-## Limitations and next steps
-
-- The maker cancels and re-posts every step, so it never builds queue priority. Real makers keep resting orders when the price doesn't change.
-- Avellaneda–Stoikov quotes tighter than the fixed 1.5-tick strategies at these parameters, so part of its PnL edge comes from extra volume, not only from inventory control.
-- No latency or fees: every agent acts within the same step, and there are no exchange fees or rebates.
-- k is set by hand. A next step is to estimate it from the simulator's own fill rates at each distance from the mid.
-- Possible extensions: multiple competing market makers, price jumps (news), and order-flow-imbalance signals.
-
-## References
-
-- M. Avellaneda and S. Stoikov, "High-frequency trading in a limit order book," *Quantitative Finance* 8(3), 2008.
-- O. Guéant, C.-A. Lehalle, J. Fernandez-Tapia, "Dealing with the inventory risk," 2013.
+- Survivorship bias, as above. Point-in-time index membership would fix it, but I don't have a free source for it.
+- No borrow costs, market impact or capacity limits.
+- Yahoo's data is unofficial. Adjustments around splits are occasionally off.
+- The tests (`backend/tests`) cover look-ahead, cost accounting, execution timing and a few sanity checks against hand-computed returns, but not the data layer.
